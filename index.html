@@ -11,15 +11,19 @@
 html, body { width: 100%; height: 100%; background: #000; overflow: hidden; }
 canvas { display: block; width: 100%; height: 100%; }
 
+/* Everything except the rotate screen lives inside #stage. JS makes #stage always landscape:
+   if the phone is upright it turns the stage 90deg, so the show is landscape even with auto-rotate off. */
+#stage { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; overflow: hidden; background: #000; transform-origin: 0 0; }
+
 /* Handwritten caption (bottom-right) - Cedarville Cursive. To change the font,
    change the name below AND the font name in the Google Fonts <link> above. */
 #caption {
   position: fixed;
-  right: 5vw;
-  bottom: 5vh;
+  right: calc(var(--vw, 1vw) * 5);
+  bottom: calc(var(--vh, 1vh) * 5);
   font-family: 'Cedarville Cursive', 'Brush Script MT', 'Segoe Script', cursive;
   color: #b29494;
-  font-size: clamp(20px, 3vw, 38px);
+  font-size: clamp(20px, calc(var(--vw, 1vw) * 3), 38px);
   line-height: 1.3;
   text-align: center;
   text-shadow: 0 0 14px rgba(255, 255, 255, 0.45);
@@ -35,9 +39,6 @@ canvas { display: block; width: 100%; height: 100%; }
 @keyframes write {
   to { clip-path: inset(-25% 0 -25% 0); }
 }
-@media (max-width: 700px) {
-  #caption { right: 50%; transform: translateX(50%); bottom: 3vh; }
-}
 
 /* "love you" lines (appear under the picture + CD scene).
    Each line sweeps in left-to-right; when the next line starts, the previous one disappears.
@@ -45,15 +46,15 @@ canvas { display: block; width: 100%; height: 100%; }
 #loveyou {
   position: fixed;
   left: 50%;
-  top: 65vh;
+  top: calc(var(--vh, 1vh) * 65);
   transform: translateX(-50%);
   width: max-content;
-  max-width: 90vw;
+  max-width: calc(var(--vw, 1vw) * 90);
   min-height: 1.4em;
   font-family: "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
   font-weight: 800;
   letter-spacing: .02em;
-  font-size: clamp(15px, 1.9vw, 26px);
+  font-size: clamp(15px, calc(var(--vw, 1vw) * 1.9), 26px);
   line-height: 1.2;
   text-align: center;
   color: #b31414c8;
@@ -106,9 +107,35 @@ canvas { display: block; width: 100%; height: 100%; }
   color: #ffb3c4; font: 14px Arial, sans-serif; text-align: center;
   opacity: 0; transition: opacity .5s; z-index: 5; pointer-events: none;
 }
+/* ===== Rotate-your-phone gate ===== */
+#rotate {
+  position: fixed; inset: 0; z-index: 20; background: #000;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 16px; padding: 20px; text-align: center;
+  color: #ff2e63; font-family: Arial, sans-serif;
+  transition: opacity .6s;
+}
+#rotate .phone {
+  font-size: 70px;
+  animation: turnPhone 2s ease-in-out infinite;
+}
+@keyframes turnPhone {
+  0%, 20%  { transform: rotate(0deg); }
+  60%, 100% { transform: rotate(-90deg); }
+}
+#rotate p { font-size: 18px; letter-spacing: 1px; color: #ffb3c4; }
+#rotate .btns { display: flex; gap: 12px; }
+#rotate button {
+  padding: 10px 20px; font-size: 16px; border-radius: 8px; font-weight: bold; cursor: pointer;
+}
+#rotYes { border: none; background: #ff2e63; color: #fff; }
+#rotNo  { border: 1px solid #ff2e63; background: transparent; color: #ff2e63; }
+#rotMsg { min-height: 20px; font-size: 14px; color: #896b72; }
+
 </style>
 </head>
 <body>
+<div id="stage">
 <canvas id="love"></canvas>
 <div id="caption"></div>
 <div id="loveyou"></div>
@@ -119,6 +146,17 @@ canvas { display: block; width: 100%; height: 100%; }
   <input type="password" id="passInput" placeholder="Password" autocomplete="off" style="padding:10px 14px;font-size:16px;border-radius:8px;border:1px solid #ff2e63;background:#111;color:#fff;text-align:center;">
   <button id="unlockBtn" style="padding:10px 20px;font-size:16px;border-radius:8px;border:none;background:#ff2e63;color:#fff;font-weight:bold;cursor:pointer;">Unlock</button>
   <div id="passErr" style="color:#896b72;font-size:14px;min-height:18px;"></div>
+</div>
+</div><!-- /stage -->
+<div id="rotate">
+  <div class="phone"> 📱 </div>
+  <p> Rotate your phone, baby</p>
+  <p>Did you do it?</p>
+  <div class="btns">
+    <button id="rotYes">Yes, I did</button>
+    <button id="rotNo">Not yet</button>
+  </div>
+  <div id="rotMsg"></div>
 </div>
 <audio id="song" preload="auto"></audio>
 
@@ -156,6 +194,24 @@ const caption = document.getElementById("caption");
 const loveEl  = document.getElementById("loveyou");
 const notice  = document.getElementById("notice");
 const startEl = document.getElementById("start");
+const stage   = document.getElementById("stage");
+
+// Always show the stage in landscape: if the phone is upright, turn the stage 90 degrees.
+function fitStage() {
+  const pw = window.innerWidth, ph = window.innerHeight;
+  if (ph > pw) {
+    stage.style.width  = ph + "px";
+    stage.style.height = pw + "px";
+    stage.style.transform = "translateX(" + pw + "px) rotate(90deg)";
+  } else {
+    stage.style.width  = pw + "px";
+    stage.style.height = ph + "px";
+    stage.style.transform = "none";
+  }
+  stage.style.setProperty("--vw", (stage.clientWidth / 100) + "px");
+  stage.style.setProperty("--vh", (stage.clientHeight / 100) + "px");
+}
+fitStage();
 
 const FONT_STACK = '"Segoe UI","Nirmala UI","Malgun Gothic","Yu Gothic","Microsoft YaHei",Arial,sans-serif';
 const fontStr = (px) => `bold ${px}px ${FONT_STACK}`;
@@ -226,7 +282,7 @@ function getHorizontalSpans(y, xMin, xMax, stepX, poly) {
 
 function layout() {
   dpr = window.devicePixelRatio || 1;
-  W = window.innerWidth; H = window.innerHeight;
+  W = stage.clientWidth; H = stage.clientHeight;
   canvas.width = W * dpr; canvas.height = H * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
@@ -516,7 +572,7 @@ function drawWords(t) {
 let loveShown = false;
 
 function drawScene(t2, lv) {
-  const portrait = W < 700 || H > W * 1.1;
+  const portrait = false;                           // always landscape now
 
   let S, picCx, picCy, barG;
   if (!portrait) {
@@ -572,7 +628,7 @@ function drawScene(t2, lv) {
 
   // align the 4 lines right below the musical bars
   loveEl.style.left = barG.cx + "px";
-  loveEl.style.top  = Math.min(window.innerHeight - 24, barG.cy + barG.maxH / 2 + 2) + "px";
+  loveEl.style.top  = Math.min(H - 24, barG.cy + barG.maxH / 2 + 2) + "px";
 
   if (!loveShown && t2 > 1.8)  
   {
@@ -818,6 +874,35 @@ document.getElementById("passInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter") begin();
 
 });
+// ===== Rotate-your-phone gate =====
+const rotateEl = document.getElementById("rotate");
+const rotMsg   = document.getElementById("rotMsg");
+
+function isLandscape() {
+  return window.innerWidth > window.innerHeight;
+}
+
+document.getElementById("rotYes").addEventListener("click", async () => {
+  // Try to lock landscape (works on Android Chrome; iPhone ignores it safely).
+  // If the phone stays upright, the stage is turned sideways by fitStage(), so it still works.
+  try { await document.documentElement.requestFullscreen(); } catch (e) {}
+  try { await screen.orientation.lock("landscape"); } catch (e) {}
+
+  fitStage();
+  if (W) layout();
+  document.body.classList.add("confirmed");
+  rotateEl.style.opacity = 0;
+  setTimeout(() => rotateEl.remove(), 600);
+});
+
+document.getElementById("rotNo").addEventListener("click", () => {
+  rotMsg.textContent = "DO IT!!!.";
+});
+
+// keep the landscape stage correct whenever the phone is turned or resized
+function refit() { fitStage(); if (W) layout(); }
+window.addEventListener("resize", refit);
+window.addEventListener("orientationchange", () => setTimeout(refit, 300));
 </script>
 </body>
 </html>
