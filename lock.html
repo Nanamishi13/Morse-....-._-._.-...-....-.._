@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Lock Photo</title>
+<style>
+  body { background: #111; color: #fff; font-family: Arial, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; gap: 14px; }
+  input, button { padding: 10px 14px; font-size: 16px; border-radius: 6px; border: none; }
+  button { background: #ff2e63; color: #fff; cursor: pointer; font-weight: bold; }
+</style>
+</head>
+<body>
+  <h2>1. Pick your photo & set your password</h2>
+  <input type="file" id="file" accept="image/*">
+  <input type="text" id="pass" placeholder="Type your secret password">
+  <button id="btn">Create photo.enc</button>
+  <p id="msg"></p>
+
+<script>
+document.getElementById("btn").onclick = async () => {
+  const file = document.getElementById("file").files[0];
+  const pass = document.getElementById("pass").value;
+  const msg  = document.getElementById("msg");
+  if (!file || !pass) { msg.textContent = "Pick a photo and type a password first!"; return; }
+
+  const enc  = new TextEncoder();
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv   = crypto.getRandomValues(new Uint8Array(12));
+
+  const keyMaterial = await crypto.subtle.importKey("raw", enc.encode(pass), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" },
+    keyMaterial,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt"]
+  );
+
+  const photoBytes = await file.arrayBuffer();
+  const encrypted  = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, photoBytes);
+
+  // Pack [16-byte salt + 12-byte iv + encrypted photo] into one downloadable file
+  const out = new Uint8Array(salt.length + iv.length + encrypted.byteLength);
+  out.set(salt, 0);
+  out.set(iv, 16);
+  out.set(new Uint8Array(encrypted), 28);
+
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([out]));
+  a.download = "photo.enc";
+  a.click();
+
+  msg.textContent = "Done! Move photo.enc into your project folder (and keep photo.jpg somewhere else so you don't upload it).";
+};
+</script>
+</body>
+</html>

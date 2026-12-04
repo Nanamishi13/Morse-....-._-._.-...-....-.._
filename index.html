@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Love Heart ❤️</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cedarville+Cursive&display=swap" rel="stylesheet">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; background: #000; overflow: hidden; }
+canvas { display: block; width: 100%; height: 100%; }
+
+/* Handwritten caption (bottom-right) - Cedarville Cursive. To change the font,
+   change the name below AND the font name in the Google Fonts <link> above. */
+#caption {
+  position: fixed;
+  right: 5vw;
+  bottom: 5vh;
+  font-family: 'Cedarville Cursive', 'Brush Script MT', 'Segoe Script', cursive;
+  color: #b29494;
+  font-size: clamp(20px, 3vw, 38px);
+  line-height: 1.3;
+  text-align: center;
+  text-shadow: 0 0 14px rgba(255, 255, 255, 0.45);
+  pointer-events: none;
+}
+#caption span {
+  display: block;
+  clip-path: inset(-25% 100% -25% 0);
+}
+#caption.show span {
+  animation: write 2.2s ease-in-out forwards;
+}
+@keyframes write {
+  to { clip-path: inset(-25% 0 -25% 0); }
+}
+@media (max-width: 700px) {
+  #caption { right: 50%; transform: translateX(50%); bottom: 3vh; }
+}
+
+/* "love you" lines (appear under the picture + CD scene).
+   Each line sweeps in left-to-right; when the next line starts, the previous one disappears.
+   Timing comes from the --sweep / --vanish variables, which the script sets from SPEED. */
+#loveyou {
+  position: fixed;
+  left: 50%;
+  top: 65vh;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 90vw;
+  min-height: 1.4em;
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+  font-weight: 800;
+  letter-spacing: .02em;
+  font-size: clamp(15px, 1.9vw, 26px);
+  line-height: 1.2;
+  text-align: center;
+  color: #b31414c8;
+  text-shadow: 0 0 14px rgba(67, 50, 50, 0.838);
+  pointer-events: none;
+  z-index: 3;
+}
+#loveyou span {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translate(-50%, 0);
+  display: block;
+  white-space: nowrap;
+  clip-path: inset(-30% 100% -30% 0);
+}
+#loveyou.show span {
+  animation:
+    loveWipe var(--sweep, 2.2s) ease-in-out forwards,
+    loveGlideUp var(--vanish, .6s) ease-out forwards;
+}
+@keyframes loveWipe {
+  to {
+    clip-path: inset(-30% -10% -30% -10%);
+  }
+}
+@keyframes loveGlideUp {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -1.35em);
+  }
+}
+/* Password Lock Screen */
+#start {
+ position: fixed; inset: 0; background: #000; z-index: 10;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; color: #ff2e63; font-family: Arial, sans-serif;
+  transition: opacity 1s;
+}
+#start .h { font-size: 76px; animation: beat 1.2s infinite; }
+#start p { letter-spacing: 3px; font-size: 16px; opacity: .85; }
+@keyframes beat { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
+
+#notice {
+  position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+  color: #ffb3c4; font: 14px Arial, sans-serif; text-align: center;
+  opacity: 0; transition: opacity .5s; z-index: 5; pointer-events: none;
+}
+</style>
+</head>
+<body>
+<canvas id="love"></canvas>
+<div id="caption"></div>
+<div id="loveyou"></div>
+<div id="notice"></div>
+<div id="start">
+  <div class="h">❤</div>
+  <p>ENTER When you became mine, only mine!</p>
+  <input type="password" id="passInput" placeholder="Password" autocomplete="off" style="padding:10px 14px;font-size:16px;border-radius:8px;border:1px solid #ff2e63;background:#111;color:#fff;text-align:center;">
+  <button id="unlockBtn" style="padding:10px 20px;font-size:16px;border-radius:8px;border:none;background:#ff2e63;color:#fff;font-weight:bold;cursor:pointer;">Unlock</button>
+  <div id="passErr" style="color:#896b72;font-size:14px;min-height:18px;"></div>
+</div>
+<audio id="song" preload="auto"></audio>
+
+<script>
+// =============== EASY SETTINGS (edit these) ===============
+const NAME          = "harshu";                         // name written after every "I love you"
+const SONG          = "song.mp3";                       // scene 1 music file
+const SONG2         = "song2.mp3";                      // scene 2 music file (same folder)
+const IMAGE         = "photo.jpg";                      // your picture (same folder as this file)
+const CAPTION_LINES = ["Oh the man you are,", "my love!"]; // handwritten text after the heart is done
+const SCENE2_LINES  = [
+  "Know you love me boy",
+  "so that I love you",
+  "Thank you for being by my side",
+  ];
+const SPEED         = 0.75;                             // speed of the scene 2 captions (1 = normal, 0.75 = slower)                           // speed of the "love you" captions (1 = normal, 0.75 = slower)
+const COLOR         = [255, 46, 99];                    // heart text colour (R, G, B)
+const BARS          = 39;                               // number of music bars
+const HOLD_SECS     = 2.0;                              // pause after the caption, before the zoom starts
+const ZOOM_SECS     = 3.0;                              // how long the mini-heart zoom takes
+// ==========================================================
+
+const PHRASES = [
+  "I love you", "Je t'aime", "Te amo", "Ti amo", "Ich liebe dich", "사랑해",
+  "Я тебя люблю", "愛してる", "Ik hou van je", "Seni seviyorum", "Mahal kita",
+  "Te quiero", "我爱你", "Eu te amo", "Jag älskar dig", "Kocham cię",
+  "Σ' αγαπώ", "Anh yêu em", "Aku cinta kamu", "ฉันรักเธอ",
+  "मैं तुमसे प्यार करता हूँ", "আমি তোমাকে ভালোবাসি"
+];
+
+const canvas  = document.getElementById("love");
+const ctx     = canvas.getContext("2d");
+const audio   = document.getElementById("song");
+const caption = document.getElementById("caption");
+const loveEl  = document.getElementById("loveyou");
+const notice  = document.getElementById("notice");
+const startEl = document.getElementById("start");
+
+const FONT_STACK = '"Segoe UI","Nirmala UI","Malgun Gothic","Yu Gothic","Microsoft YaHei",Arial,sans-serif';
+const fontStr = (px) => `bold ${px}px ${FONT_STACK}`;
+const rgba = (a) => `rgba(${COLOR[0]},${COLOR[1]},${COLOR[2]},${a})`;
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const easeOut = (p) => 1 - Math.pow(1 - p, 3);
+const smooth = (p) => p * p * (3 - 2 * p);
+
+// seeded random so the layout stays the same when the window is resized
+function makeRng(seed) {
+  return function () {
+    seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// classic heart curve
+const hx = (t) => 16 * Math.pow(Math.sin(t), 3);
+const hy = (t) => 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+
+let W, H, dpr, CX, CY0;
+let words = [];
+let tDone = 0;
+let zoomMax = 10;
+let bar = { cx: 0, cy: 0, pitch: 0, w: 0, maxH: 0 };
+
+function buildHeartPolygon(cx, cy, scale, centerShiftY, steps = 360) {
+  const poly = [];
+  for (let i = 0; i < steps; i++) {
+    const t = (i / steps) * Math.PI * 2;
+    const x = cx + hx(t) * scale;
+    const y = cy - (hy(t) - centerShiftY) * scale;
+    poly.push([x, y]);
+  }
+  return poly;
+}
+
+// Find all [xStart, xEnd] horizontal intervals where horizontal line `y` is inside `poly`
+function getHorizontalSpans(y, xMin, xMax, stepX, poly) {
+  const spans = [];
+  let inside = false;
+  let startX = xMin;
+  let prevInside = false;
+
+  for (let x = xMin; x <= xMax; x += stepX) {
+    let hit = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], yi = poly[i][1];
+      const xj = poly[j][0], yj = poly[j][1];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-9) + xi) {
+        hit = !hit;
+      }
+    }
+    if (hit && !prevInside) {
+      startX = x;
+      inside = true;
+    } else if (!hit && prevInside) {
+      spans.push([startX, x - stepX]);
+      inside = false;
+    }
+    prevInside = hit;
+  }
+  if (inside) spans.push([startX, xMax]);
+  return spans;
+}
+
+function layout() {
+  dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const scale = Math.min((W * 0.80) / 34, (H * 0.85) / 31);
+  const shiftY = -1.8;
+  CX = W * 0.44;
+  CY0 = H * 0.47;
+
+  const outerPoly = buildHeartPolygon(CX, CY0, scale, shiftY, 360);
+
+  // Small heart shape in the middle around the music bars
+  const smallHeartScale = scale * 0.30;
+  const smallHeartPoly = buildHeartPolygon(CX, CY0, smallHeartScale, shiftY, 180);
+
+  // ---- zoom amount: grow the small heart until its hole covers the whole screen ----
+  let innerR = Infinity;                                   // closest edge of small heart to its centre
+  for (const [px, py] of smallHeartPoly) innerR = Math.min(innerR, Math.hypot(px - CX, py - CY0));
+  const far = Math.max(Math.hypot(CX, CY0), Math.hypot(W - CX, CY0),
+                       Math.hypot(CX, H - CY0), Math.hypot(W - CX, H - CY0));
+  zoomMax = (far / innerR) * 1.08;
+
+  const rand = makeRng(7);
+  words = [];
+
+  const lineStep = Math.max(9.5, scale * 0.56);
+  const fs = Math.max(7.5, Math.min(lineStep * 0.82, 11.5));
+
+  const topY = CY0 - (11.8 - shiftY) * scale + fs * 0.45;
+  const botY = CY0 - (-17 - shiftY) * scale - fs * 0.45;
+  const leftX = CX - 16.5 * scale;
+  const rightX = CX + 16.5 * scale;
+  const stepX = Math.max(2, scale * 0.12);
+
+  const TOTAL_FILL_SECS = 7.5;
+  const spanY = Math.max(1, botY - topY);
+
+  for (let y = topY; y <= botY; y += lineStep) {
+    const outerSpans = getHorizontalSpans(y, leftX, rightX, stepX, outerPoly);
+    const innerSpans = getHorizontalSpans(y, leftX, rightX, stepX, smallHeartPoly);
+
+    for (const [oStart, oEnd] of outerSpans) {
+      let segments = [[oStart, oEnd]];
+      for (const [iStart, iEnd] of innerSpans) {
+        const nextSegs = [];
+        for (const [sA, sB] of segments) {
+          if (iEnd <= sA || iStart >= sB) {
+            nextSegs.push([sA, sB]);
+          } else {
+            if (iStart - sA > 4) nextSegs.push([sA, iStart]);
+            if (sB - iEnd > 4) nextSegs.push([iEnd, sB]);
+          }
+        }
+        segments = nextSegs;
+      }
+
+      for (const [segL, segR] of segments) {
+        const pad = Math.max(3, fs * 0.10);
+        let curX = segL + pad + rand() * 4;
+        const limitX = segR - fs * 0.35;
+
+        while (curX < limitX) {
+          const text = PHRASES[Math.floor(rand() * PHRASES.length)] + " " + NAME;
+          ctx.font = fontStr(fs);
+          const w = ctx.measureText(text).width;
+          if (curX + w * 0.65 > limitX) break;
+
+          const topToBottomProgress = Math.max(0, Math.min(1, (y - topY) / spanY));
+          words.push({
+            text,
+            fs,
+            x: curX + w / 2,
+            y,
+            ang: 0,
+            t: topToBottomProgress * TOTAL_FILL_SECS + rand() * 0.08,
+            sp: 1.5 + rand() * 2.5, ph: rand() * 6.28,
+            sp2: 0.6 + rand() * 1.4, ph2: rand() * 6.28
+          });
+
+          curX += w + Math.max(3, fs * 0.08);
+        }
+      }
+    }
+  }
+
+  tDone = words.reduce((m, w) => Math.max(m, w.t), 0) + 0.7;
+
+  // Music bars sized to sit cleanly inside the small center heart
+  const totalW = scale * 6.5;
+  bar.pitch = totalW / (BARS - 1);
+  bar.w = Math.max(2, bar.pitch * 0.20);
+  bar.maxH = scale * 1.6;
+  bar.cx = CX;
+  bar.cy = CY0;
+}
+
+// ---------------- picture ----------------
+const img = new Image();
+let imgOK = false, imgMissing = false;
+img.onload  = () => { imgOK = true; };
+img.onerror = () => {
+  imgMissing = true;
+  showNotice('Could not find "' + IMAGE + '". Put your picture in the same folder as this file and name it ' + IMAGE + '.');
+};
+
+// draw the picture cropped to fill the box (like CSS object-fit: cover)
+function drawCover(x, y, w, h) {
+  if (!imgOK) {
+    const g = ctx.createLinearGradient(x, y, x + w, y + h);
+    g.addColorStop(0, "#ff5c85"); g.addColorStop(1, "#7a1c3a");
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = "rgba(255,255,255,.85)";
+    ctx.font = `${Math.min(w, h) * 0.4}px Arial`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("❤", x + w / 2, y + h / 2);
+    return;
+  }
+  const ir = img.width / img.height, br = w / h;
+  let sw = img.width, sh = img.height, sx = 0, sy = 0;
+  if (ir > br) { sw = img.height * br; sx = (img.width - sw) / 2; }
+  else         { sh = img.width / br;  sy = (img.height - sh) / 2; }
+  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+}
+
+function pathRoundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  if (ctx.roundRect) { ctx.roundRect(x, y, w, h, r); return; }
+  ctx.rect(x, y, w, h);
+}
+
+// ---------------- CD ----------------
+function drawCD(cx, cy, R, rot, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(cx, cy);
+  ctx.rotate(rot);
+
+  // silver disc
+  const base = ctx.createRadialGradient(0, 0, R * 0.1, 0, 0, R);
+  base.addColorStop(0, "#e9e9ee");
+  base.addColorStop(1, "#b9b9c4");
+  ctx.fillStyle = base;
+  ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill();
+
+  // rainbow sheen that visibly spins
+  if (ctx.createConicGradient) {
+    const g = ctx.createConicGradient(0, 0, 0);
+    const stops = [
+      [0.00, "rgba(255,255,255,0.65)"], [0.10, "rgba(110,150,255,0.30)"],
+      [0.20, "rgba(255,120,200,0.30)"], [0.30, "rgba(255,255,255,0.65)"],
+      [0.50, "rgba(255,255,255,0.65)"], [0.60, "rgba(120,255,200,0.28)"],
+      [0.70, "rgba(255,200,110,0.30)"], [0.80, "rgba(255,255,255,0.65)"],
+      [1.00, "rgba(255,255,255,0.65)"]
+    ];
+    stops.forEach(([p, c]) => g.addColorStop(p, c));
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // fine grooves
+  ctx.strokeStyle = "rgba(0,0,0,0.07)";
+  ctx.lineWidth = 1;
+  for (let r = R * 0.42; r < R * 0.98; r += R * 0.045) {
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  // centre label = your picture, spinning with the disc
+  const lr = R * 0.38;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(0, 0, lr, 0, Math.PI * 2); ctx.clip();
+  drawCover(-lr, -lr, lr * 2, lr * 2);
+  ctx.restore();
+  ctx.strokeStyle = "rgba(255,255,255,0.8)";
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(0, 0, lr, 0, Math.PI * 2); ctx.stroke();
+
+  // centre hole
+  ctx.fillStyle = "#000";
+  ctx.beginPath(); ctx.arc(0, 0, R * 0.09, 0, Math.PI * 2); ctx.fill();
+
+  // outer rim
+  ctx.strokeStyle = "rgba(255,255,255,0.55)";
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(0, 0, R - 1, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+}
+
+// ---------------- music + bars ----------------
+let analyser = null, freq = null, fake = false, silentFrames = 0, songMissing = false;
+const prev = new Array(BARS).fill(0);
+
+function showNotice(msg) {
+  notice.textContent = msg; notice.style.opacity = 1;
+  setTimeout(() => (notice.style.opacity = 0), 7000);
+}
+
+function getLevels(t) {
+  const mid = (BARS - 1) / 2;
+  const out = new Array(BARS).fill(0);
+
+  if (analyser && !fake) {
+    analyser.getByteFrequencyData(freq);
+    let sum = 0;
+    for (let i = 0; i < BARS; i++) {
+      const d = Math.abs(i - mid) / mid;               // 0 = centre, 1 = edge
+      const bin = Math.min(freq.length - 1, Math.floor(d * 46));
+      let v = Math.pow(freq[bin] / 255, 1.4) * (1 + d * 0.9);
+      out[i] = Math.min(1, v); sum += out[i];
+    }
+    silentFrames = (sum < 0.001 && !audio.paused && audio.currentTime > 2) ? silentFrames + 1 : 0;
+    if (silentFrames > 90) fake = true;
+  } else {
+    const playing = !audio.paused && !songMissing;
+    const beat = Math.pow(Math.max(0, Math.sin(t * Math.PI * 2 * 1.9)), 3);
+    for (let i = 0; i < BARS; i++) {
+      const d = Math.abs(i - mid) / mid;
+      const wave = 0.5 + 0.5 * Math.sin(i * 0.75 + t * 5.5) * Math.sin(i * 0.31 - t * 3.1);
+      out[i] = (playing ? (0.2 + 0.8 * beat) : 0.15) * (0.25 + 0.75 * wave) * (1 - 0.7 * d);
+    }
+  }
+  for (let i = 0; i < BARS; i++) {          // smooth fall-off
+    out[i] = Math.max(out[i], prev[i] * 0.86);
+    prev[i] = out[i];
+  }
+  return out;
+}
+
+// draws the bars with any geometry: { cx, cy, pitch, w, maxH }
+function drawBars(lv, g, alpha) {
+  if (alpha <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.lineCap = "round";
+  ctx.lineWidth = g.w;
+  ctx.strokeStyle = rgba(1);
+  ctx.shadowColor = rgba(0.9);
+  ctx.shadowBlur = 10 * dpr;
+  for (let i = 0; i < BARS; i++) {
+    const h = Math.max(g.w, lv[i] * g.maxH);
+    const half = Math.max(0, (h - g.w) / 2);
+    const x = g.cx + (i - (BARS - 1) / 2) * g.pitch;
+    ctx.beginPath();
+    ctx.moveTo(x, g.cy - half);
+    ctx.lineTo(x, g.cy + half);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ---------------- heart words ----------------
+function drawWords(t) {
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (const w of words) {
+    const a = t - w.t;
+    if (a < 0) continue;
+
+    const p = Math.min(1, a / 0.95);
+    const e = 1 - Math.pow(1 - p, 3);
+    const flash = Math.max(0, 1 - a / 0.7);
+    const spark = Math.pow(Math.max(0, Math.sin(t * w.sp2 + w.ph2)), 24);
+    let alpha = 0.62 + 0.38 * Math.sin(t * w.sp + w.ph);
+    alpha = Math.min(1, alpha + spark * 0.5) * Math.min(1, a / 0.2);
+
+    const m = Math.min(1, flash + spark * 0.45);
+    const r = COLOR[0] + (255 - COLOR[0]) * m;
+    const g = COLOR[1] + (255 - COLOR[1]) * m;
+    const b = COLOR[2] + (255 - COLOR[2]) * m;
+
+    ctx.save();
+    ctx.translate(w.x, w.y);
+    ctx.rotate(w.ang);
+    ctx.translate(0, -w.fs / 2 - (1 - e) * 6);
+    ctx.scale(1, Math.max(e, 0.001));
+    ctx.translate(0, w.fs / 2);
+    ctx.globalAlpha = alpha;
+    ctx.font = fontStr(w.fs);
+    ctx.fillStyle = `rgb(${r | 0},${g | 0},${b | 0})`;
+    ctx.shadowColor = rgba(0.9);
+    ctx.shadowBlur = 8 * dpr;
+    ctx.fillText(w.text, 0, 0);
+    ctx.restore();
+  }
+}
+
+// ---------------- scene 2: picture + CD + bars ----------------
+let loveShown = false;
+
+function drawScene(t2, lv) {
+  const portrait = W < 700 || H > W * 1.1;
+
+  let S, picCx, picCy, barG;
+  if (!portrait) {
+    S = Math.min(W * 0.26, H * 0.50);               // picture side length
+    picCx = W * 0.30;                               // a bit left of centre
+    picCy = H * 0.44;
+  } else {
+    S = W * 0.52;
+    picCx = W * 0.36;
+    picCy = H * 0.27;
+  }
+  const R = S * 0.49;                               // CD radius
+  const cdShift = S * 0.32;                         // how far the CD peeks out on the right
+
+  // fade-ins
+  const picA   = smooth(clamp(t2 / 1.2));
+  const cdP    = easeOut(clamp((t2 - 0.9) / 1.8));
+  const barsA  = clamp((t2 - 1.2) / 0.8);
+
+  // 1) CD first (so the picture sits in front of it)
+  const cdCx = picCx + cdShift * cdP;
+  const rot  = Math.max(0, t2 - 0.9) * 2.4;         // radians per second
+  drawCD(cdCx, picCy, R, rot, clamp((t2 - 0.9) / 0.4));
+
+  // 2) picture on top
+  const sc = 0.92 + 0.08 * picA;
+  const ps = S * sc;
+  ctx.save();
+  ctx.globalAlpha = picA;
+  ctx.shadowColor = "rgba(255,46,99,0.45)";
+  ctx.shadowBlur = 30 * dpr;
+  pathRoundRect(picCx - ps / 2, picCy - ps / 2, ps, ps, 8);
+  ctx.fillStyle = "#111";
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  pathRoundRect(picCx - ps / 2, picCy - ps / 2, ps, ps, 8);
+  ctx.clip();
+  drawCover(picCx - ps / 2, picCy - ps / 2, ps, ps);
+  ctx.restore();
+
+  // 3) music bars beside the picture + CD
+  if (!portrait) {
+    const left  = picCx + cdShift + R + S * 0.28;
+    const right = W * 0.94;
+    const pitch = (right - left) / (BARS - 1);
+    barG = { cx: (left + right) / 2, cy: picCy, pitch, w: Math.max(2, pitch * 0.38), maxH: S * 0.95 };
+  } else {
+    const left = W * 0.10, right = W * 0.90;
+    const pitch = (right - left) / (BARS - 1);
+    barG = { cx: W / 2, cy: H * 0.58, pitch, w: Math.max(2, pitch * 0.38), maxH: H * 0.16 };
+  }
+ drawBars(lv, barG, barsA);
+
+  // align the 4 lines right below the musical bars
+  loveEl.style.left = barG.cx + "px";
+  loveEl.style.top  = Math.min(window.innerHeight - 24, barG.cy + barG.maxH / 2 + 2) + "px";
+
+  if (!loveShown && t2 > 1.8)  
+  {
+    loveShown = true;
+    loveEl.classList.add("show");
+  }
+}
+
+// ---------------- main loop ----------------
+let t0 = 0, captionShown = false, songEnded = false, captionFaded = false;
+let scene2Started = false, song2SrcConnected = false;
+// build the "love you" lines
+const LOVE_SWEEP  = 2.2 / SPEED;   // seconds one line takes to sweep in
+const LOVE_STEP   = 2.4 / SPEED;   // seconds from one line starting to the next line starting
+const LOVE_VANISH = 0.6;           // seconds the previous line takes to fade out
+loveEl.style.setProperty("--sweep",  LOVE_SWEEP + "s");
+loveEl.style.setProperty("--vanish", LOVE_VANISH + "s");
+
+for (let i = 0; i < SCENE2_LINES.length; i++) {
+  const s = document.createElement("span");
+  s.textContent = SCENE2_LINES[i];
+  if (i === SCENE2_LINES.length - 1) s.classList.add("last");
+  loveEl.appendChild(s);
+}
+
+// wipe-in starts at i*STEP; the previous line vanishes exactly when the next one starts
+function setLoveDelays() {
+ const totalLines = SCENE2_LINES.length;
+  loveEl.querySelectorAll("span").forEach((s, i) => {
+    const wipeAt   = (i * LOVE_STEP) + "s";
+    const vanishAt = (i < totalLines - 1 ? (i + 1) * LOVE_STEP : i * LOVE_STEP + LOVE_SWEEP + 0.4) + "s";
+    s.style.animationDelay = wipeAt + ", " + vanishAt;
+  });
+}
+setLoveDelays();
+
+function resetCycle(now) {
+  t0 = now;
+  captionShown = false;
+  captionFaded = false;
+  songEnded = false;
+  scene2Started = false;
+  loveShown = false;
+  loveEl.classList.remove("show");
+  caption.classList.remove("show");
+  caption.style.transition = "none";
+  caption.style.opacity = "";
+  for (let i = 0; i < BARS; i++) prev[i] = 0;
+
+  const spans = caption.querySelectorAll("span");
+  spans.forEach((s, i) => {
+    s.style.animation = "none";
+    void s.offsetWidth;
+    s.style.animation = "";
+    s.style.animationDelay = (i * 2.4) + "s";
+  });
+  loveEl.querySelectorAll("span").forEach((s) => {
+    s.style.animation = "none";
+    void s.offsetWidth;
+    s.style.animation = "";
+  });
+  setLoveDelays();
+
+  if (!songMissing) {
+   audio.pause();       // <--- 2. pause before swapping back to song 1
+    audio.src = SONG;    // <--- 3. switch back to song.mp3 for Scene 1
+    audio.load();
+    audio.currentTime = 0;
+    audio.play().catch(() => {});
+  }
+}
+function frame(now) {
+  const t = (now - t0) / 1000;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, W, H);
+
+  const lv = getLevels(t);
+
+  const captionStart = tDone + 0.6;
+  const zoomStart = captionStart + CAPTION_LINES.length * 2.4 + HOLD_SECS;
+  const zoomEnd   = zoomStart + ZOOM_SECS;
+
+  if (t < zoomEnd) {
+    // ---- scene 1: heart of words, then the mini heart zooms in ----
+    const zp = clamp((t - zoomStart) / ZOOM_SECS);
+    const z  = Math.exp(Math.log(zoomMax) * smooth(zp));
+
+    ctx.save();
+    ctx.translate(CX, CY0);
+    ctx.scale(z, z);
+    ctx.translate(-CX, -CY0);
+    const barFade = 1 - clamp(zp / 0.35);
+    drawBars(lv, bar, Math.min(1, t / 1.5) * barFade);
+    drawWords(t);
+    ctx.restore();
+
+    // final fade to pure black so the hand-off is seamless
+    if (zp > 0.82) {
+      ctx.fillStyle = `rgba(0,0,0,${clamp((zp - 0.82) / 0.18)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    if (zp > 0 && !captionFaded) {
+      captionFaded = true;
+      caption.style.transition = "opacity 1s";
+      caption.style.opacity = 0;
+    }
+  } else {
+    // ---- scene 2: picture + CD + bars + love you ----
+    if (!scene2Started) {
+      scene2Started = true;
+      switchToSong2();
+    }
+    drawScene(t - zoomEnd, lv);
+  }
+
+  if (!captionShown && t > captionStart) {
+    captionShown = true;
+    caption.classList.add("show");
+  }
+
+  // restart everything once the song has ended (or after a while if there is no song)
+  const linesTotalSecs = 3.0 + (SCENE2_LINES.length - 1) * LOVE_STEP + LOVE_SWEEP + 1.5;
+  const sceneEnd = zoomEnd + (songMissing ? 25 : Math.max(18, linesTotalSecs));
+  if (t > sceneEnd && (songEnded || songMissing)) {
+    resetCycle(now);
+  }
+
+  requestAnimationFrame(frame);
+}
+
+// build the caption lines
+CAPTION_LINES.forEach((line, i) => {
+  const s = document.createElement("span");
+  s.textContent = line;
+  s.style.animationDelay = (i * 2.4) + "s";
+  caption.appendChild(s);
+});
+
+audio.addEventListener("ended", () => {
+  songEnded = true;
+});
+
+async function switchToSong2() {
+  audio.pause();
+  audio.currentTime = 0;
+  audio.src = SONG2;
+  audio.load();
+
+  if (location.protocol.startsWith("http") && analyser && !song2SrcConnected) {
+    try {
+      const AC = analyser.context;
+      const src2 = AC.createMediaElementSource(audio);
+      src2.connect(analyser);
+      song2SrcConnected = true;
+      if (AC.state === "suspended") await AC.resume();
+    } catch (err) {
+      // keep existing analyser / fallback beat if blocked
+    }
+  }
+
+  audio.play().catch(() => {});
+}
+
+audio.addEventListener("error", () => {
+  songMissing = true;
+  showNotice('Could not find "' + SONG + '". Put your song in the same folder as this file and name it ' + SONG + '.');
+});
+
+async function loadEncryptedPhoto(password) {
+  const res = await fetch("photo.enc");
+  if (!res.ok) throw new Error("photo.enc not found");
+  const bytes = new Uint8Array(await res.arrayBuffer());
+
+  const salt = bytes.slice(0, 16);
+  const iv = bytes.slice(16, 28);
+  const cipherData = bytes.slice(28);
+
+  const enc = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" },
+    keyMaterial,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["decrypt"]
+  );
+
+  const plainBuffer = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, cipherData);
+  const blobUrl = URL.createObjectURL(new Blob([plainBuffer]));
+
+  await new Promise((resolve, reject) => {
+    img.onload = () => { imgOK = true; resolve(); };
+    img.onerror = reject;
+    img.src = blobUrl;
+  });
+}
+
+async function begin() {
+  const pw = document.getElementById("passInput").value;
+  const errEl = document.getElementById("passErr");
+  if (!pw) {
+    errEl.textContent = "Please enter the password.";
+    return;
+  }
+
+  try {
+    errEl.textContent = "Unlocking...";
+    await loadEncryptedPhoto(pw);
+  } catch (e) {
+    errEl.textContent = "Wrong password baby, C'mon you can do it!";
+    return;
+  }
+
+  startEl.style.opacity = 0;
+  setTimeout(() => startEl.remove(), 1000);
+
+  audio.src = SONG;
+
+  if (location.protocol.startsWith("http")) {
+    try {
+      const AC = new (window.AudioContext || window.webkitAudioContext)();
+      const src = AC.createMediaElementSource(audio);
+      analyser = AC.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.78;
+      src.connect(analyser);
+      analyser.connect(AC.destination);
+      freq = new Uint8Array(analyser.frequencyBinCount);
+      if (AC.state === "suspended") await AC.resume();
+    } catch (err) { analyser = null; }
+  }
+  audio.play().catch(() => {});
+
+  layout();
+  t0 = performance.now();
+  requestAnimationFrame(frame);
+}
+
+document.getElementById("unlockBtn").addEventListener("click", begin);
+document.getElementById("passInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") begin();
+
+});
+</script>
+</body>
+</html>
