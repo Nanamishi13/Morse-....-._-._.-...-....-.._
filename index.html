@@ -174,7 +174,7 @@ const SCENE2_LINES  = [
   ];
 const SPEED         = 0.75;                             // speed of the scene 2 captions (1 = normal, 0.75 = slower)                           // speed of the "love you" captions (1 = normal, 0.75 = slower)
 const COLOR         = [255, 46, 99];                    // heart text colour (R, G, B)
-const BARS          = 39;                               // number of music bars
+const BARS          = 25;                               // number of music bars
 const HOLD_SECS     = 2.0;                              // pause after the caption, before the zoom starts
 const ZOOM_SECS     = 3.0;                              // how long the mini-heart zoom takes
 // ==========================================================
@@ -372,8 +372,8 @@ function layout() {
   // Music bars sized to sit cleanly inside the small center heart
   const totalW = scale * 6.5;
   bar.pitch = totalW / (BARS - 1);
-  bar.w = Math.max(2, bar.pitch * 0.20);
-  bar.maxH = scale * 1.6;
+  bar.w = Math.max(2, bar.pitch * 0.35);
+  bar.maxH = scale * 1.0;
   bar.cx = CX;
   bar.cy = CY0;
 }
@@ -519,7 +519,7 @@ function drawBars(lv, g, alpha) {
   ctx.lineWidth = g.w;
   ctx.strokeStyle = rgba(1);
   ctx.shadowColor = rgba(0.9);
-  ctx.shadowBlur = 10 * dpr;
+  ctx.shadowBlur = 8 * dpr;
   for (let i = 0; i < BARS; i++) {
     const h = Math.max(g.w, lv[i] * g.maxH);
     const half = Math.max(0, (h - g.w) / 2);
@@ -618,7 +618,7 @@ function drawScene(t2, lv) {
     const left  = picCx + cdShift + R + S * 0.28;
     const right = W * 0.94;
     const pitch = (right - left) / (BARS - 1);
-    barG = { cx: (left + right) / 2, cy: picCy, pitch, w: Math.max(2, pitch * 0.38), maxH: S * 0.95 };
+    barG = { cx: (left + right) / 2, cy: picCy, pitch, w: Math.max(2, pitch * 0.24), maxH: S * 0.65 };
   } else {
     const left = W * 0.10, right = W * 0.90;
     const pitch = (right - left) / (BARS - 1);
@@ -754,7 +754,7 @@ function frame(now) {
   // restart everything once the song has ended (or after a while if there is no song)
   const linesTotalSecs = 3.0 + (SCENE2_LINES.length - 1) * LOVE_STEP + LOVE_SWEEP + 1.5;
   const sceneEnd = zoomEnd + (songMissing ? 25 : Math.max(18, linesTotalSecs));
-  if (t > sceneEnd && (songEnded || songMissing)) {
+  if (scene2Started && (songEnded || (songMissing && t > zoomEnd + 25))) {
     resetCycle(now);
   }
 
@@ -774,6 +774,7 @@ audio.addEventListener("ended", () => {
 });
 
 async function switchToSong2() {
+  songEnded = false;
   audio.pause();
   audio.currentTime = 0;
   audio.src = SONG2;
